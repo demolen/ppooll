@@ -217,7 +217,9 @@ function write() {
 function saveBuffer(b) {
     const bufferFileExt = ll_prefs.get("general::quickrecord_fileformat");
     let newFile = null;
-    if (b.full_path) {
+    // SP-404MKII .SMP can't be re-read or written by buffer~, save it like a sample buffer
+    const isSmp = /\.smp$/i.test(b.full_path || "");
+    if (b.full_path && !isSmp) {
         let newFile = `${envi_path}/buffers/${b.label}`;
         if (write_files) {
             // write, replacing
@@ -238,17 +240,18 @@ function saveBuffer(b) {
         }
         // Update the saved path in the copy array
         b.full_path = `environmentsP/${envi_name}/buffers/${b.file_name}`;
-    } else if (write_sample_buffers) {
-        newFile = `${envi_path}/buffers/${b.label}.${bufferFileExt}`;
+    } else if (write_sample_buffers || isSmp) {
+        const name = `${b.label.replace(/\.smp$/i, "")}.${bufferFileExt}`;
+        newFile = `${envi_path}/buffers/${name}`;
 
         // Write file to envi folder
         pb.send(b.buffer_index, "write", newFile);
 
         // Replace polybuffer~ with newly created files
         pb.send(b.buffer_index, "read", newFile);
-        
-        b.full_path = `environmentsP/${envi_name}/buffers/${b.label}.${bufferFileExt}`;
-        b.file_name = `${b.label}.${bufferFileExt}`;
+
+        b.full_path = `environmentsP/${envi_name}/buffers/${name}`;
+        b.file_name = name;
     }
 }
 

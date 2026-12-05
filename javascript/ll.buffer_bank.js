@@ -4,6 +4,9 @@ outlets = 2;
 if (typeof ll === "undefined") {
 	var ll = require("ll._utilities");
 }
+const smp = require("ll.smp");
+
+const SOUND_FILE_TYPES = ['AIFF', 'WAVE', "Mp3", "DATA", "NxTS"];
 
 const pbName = "pp";
 const pb = new PolyBuffer(pbName);
@@ -133,7 +136,16 @@ function initBuffer(b, i){
         let full_path = is_envi_folder ? `${ll_global.paths["user"]}/${b.full_path}` : b.full_path;
         
         if(ll.fileExists(full_path)){
-            pb.append(full_path);
+            if (smp.isSmp(full_path)) {
+                try {
+                    appendSmp(full_path);
+                } catch (e) {
+                    error(`ll.buffer_bank: ${e.message}, adding empty\n`);
+                    pb.appendempty(b.length, b.chans);
+                }
+            } else {
+                pb.append(full_path);
+            }
         }else{
             error(`ll.buffer_bank: ${full_path} not found for ${b.label}, adding empty\n`)
             pb.appendempty(b.length, b.chans);
@@ -170,6 +182,14 @@ function addSampleBuffer(length, channels) {
     update_buffer_list();
 }
 
+// SP-404MKII .SMP: polybuffer~ can't read it, so append an empty buffer and fill it
+function appendSmp(full_path) {
+    const h = smp.readHeader(full_path); // throws before anything is appended
+    pb.appendempty((h.frames / h.srate) * 1000, h.chans);
+    const added = pbState().pop();
+    smp.loadIntoBuffer(full_path, added.buffer_name, h);
+}
+
 function loadFilePath(filepath) {
     const full_path = ll.fileExists(filepath);
     if(full_path){
@@ -177,16 +197,38 @@ function loadFilePath(filepath) {
 
         // Replace-Append
         const file_name = filepath.split("/").pop();
+        const isSmp = smp.isSmp(full_path);
 
-        if (selectedIndex === bh.length) {
-            pb.append(full_path);
-            buffers[`${pbName}.${bh.length + 1}`] = { label: file_name, full_path: full_path }
-        } else {
-            pb.send(selectedIndex + 1, "replace", full_path);
-            buffers[`${pbName}.${selectedIndex + 1}`] = { label: file_name, full_path: full_path }
+        try {
+            if (selectedIndex === bh.length) {
+                if (isSmp) appendSmp(full_path);
+                else pb.append(full_path);
+                buffers[`${pbName}.${bh.length + 1}`] = { label: file_name, full_path: full_path }
+            } else {
+                if (isSmp) smp.loadIntoBuffer(full_path, `${pbName}.${selectedIndex + 1}`);
+                else pb.send(selectedIndex + 1, "replace", full_path);
+                buffers[`${pbName}.${selectedIndex + 1}`] = { label: file_name, full_path: full_path }
+            }
+        } catch (e) {
+            error(`ll.buffer_bank: ${e.message}\n`);
+            return;
         }
         update_buffer_list();
     }
+}
+
+// sound files in a folder, including SP-404MKII .SMP (which has no Max file type)
+function getSoundFiles(folder) {
+    const f = new Folder(folder);
+    const files = [];
+    while (!f.end) {
+        if (SOUND_FILE_TYPES.indexOf(f.filetype) > -1 || smp.isSmp(f.filename)) {
+            files.push(f.filename);
+        }
+        f.next();
+    }
+    f.close();
+    return files;
 }
 
 function chunkArray(arr, size = 6) {
@@ -307,7 +349,7 @@ function onDrop(path){
         
         clearAll();
 
-        ll.getFilesInFolder(path, ['AIFF', 'WAVE', "Mp3", "DATA", "NxTS"]).forEach(f => {
+        getSoundFiles(path).forEach(f => {
             // post(f, "\n")
             loadFilePath(`${path}${f}`);
             selectedIndex = Object.keys(buffers).length;
