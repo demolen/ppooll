@@ -246,8 +246,27 @@ exports.folderExists = (path) => {
     try {
         var f = new Folder(path);
         var exists = f !== null && f.pathname !== "" && f.end === 0;
+        var pathname = f.pathname;
         f.close();
-        return exists ? f.pathname : 0;
+        if (exists) return pathname;
+
+        // f.end is also true for an EMPTY folder (nothing to list), e.g. one
+        // that ll.mkdir just made: look for it in its parent folder instead
+        var clean = String(path).replace(/\/+$/, "");
+        var cut = clean.lastIndexOf("/");
+        if (cut < 1) return 0;
+        var name = clean.substring(cut + 1);
+        var parent = new Folder(clean.substring(0, cut));
+        var found = false;
+        while (!parent.end) {
+            if (parent.filename === name && parent.filetype === "fold") {
+                found = true;
+                break;
+            }
+            parent.next();
+        }
+        parent.close();
+        return found ? clean : 0;
     } catch (err) {
         return false;
     }
