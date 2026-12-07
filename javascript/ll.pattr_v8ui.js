@@ -605,9 +605,15 @@ function onclick(x, y, but, mod1, shift, capslock, option, mod2) {
         if (!slots[click] | shift || hoverAdd) {
             // add / store
             clear_interp();
+            stop_ramp();
             store(click);
 
-            setvalueof(click);
+            // only mark the new slot as current: recalling it right after
+            // storing (setvalueof) reset the act's parameters
+            myval = click;
+            interp_dir = "none";
+            drag_start = click;
+            mgraphics.redraw();
             notifyclients();
             return;
         } else if (slots[click]) {
